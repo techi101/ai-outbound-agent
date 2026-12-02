@@ -108,7 +108,7 @@ class LiveRunTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         events = _events(res)
         self.assertEqual([e["type"] for e in events], ["step", "review", "done"])
-        self.assertEqual(events[0], {"type": "step", "tool": "search_companies", "detail": "q", "ok": True})
+        self.assertEqual(events[0], {"type": "step", "tool": "search_companies", "detail": "q", "result": "", "ok": True})
         done = events[-1]
         self.assertEqual(done["model_switches"], [{"from": "a", "to": "b", "why": "ServerError"}])
         p = done["prospects"][0]

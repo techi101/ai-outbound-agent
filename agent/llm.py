@@ -317,6 +317,8 @@ _RETRYABLE = (
     "not_found",
     "internal error",
     "500",
+    # The model wrote invalid JSON for a tool call. Asking again usually works.
+    "tool_use_failed",
 )
 
 

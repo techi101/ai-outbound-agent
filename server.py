@@ -47,6 +47,18 @@ def _step_detail(args: dict) -> str:
     return str(args.get("query") or args.get("url") or args.get("company") or "")
 
 
+def _step_result(tool: str, ok: bool, result: str) -> str:
+    """One short line on what came back: the error, or the fit score."""
+    if not ok:
+        return result[:160]
+    if tool == "score_fit":
+        try:
+            return f"Score {int(json.loads(result)['score'])}/100"
+        except (ValueError, KeyError, TypeError):
+            return ""
+    return ""
+
+
 def _chips(signals: dict) -> list[str]:
     chips = [s for s in (signals.get("hiring_signals") or []) if s][:2]
     if signals.get("funding_stage"):
@@ -123,6 +135,8 @@ def start_run(body: RunRequest) -> StreamingResponse:
         if kind == "tool":
             events.put({"type": "step", "tool": payload["tool"],
                         "detail": _step_detail(payload.get("args") or {}),
+                        "result": _step_result(payload["tool"], bool(payload.get("ok")),
+                                               str(payload.get("result") or "")),
                         "ok": bool(payload.get("ok"))})
         elif kind == "critic":
             events.put({"type": "review", **{k: payload.get(k) for k in ("company", "verdict", "reason", "revisions")}})
@@ -141,6 +155,7 @@ def start_run(body: RunRequest) -> StreamingResponse:
             events.put({
                 "type": "done",
                 "iterations": result.iterations,
+                "stop_reason": (result.summary or "")[:400],
                 "input_tokens": result.usage.input_tokens,
                 "output_tokens": result.usage.output_tokens,
                 "cost_label": result.cost_label,

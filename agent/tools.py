@@ -37,6 +37,13 @@ class ToolContext:
     usage: Usage = field(default_factory=Usage)
     pages_fetched: int = 0
     saved: int = 0
+    # The last page read. extract_signals uses it, so the model never has to
+    # copy a whole page into a JSON tool argument (one stray quote breaks it).
+    last_page: str = ""
+    # Searches since the last company was scored, and every score so far.
+    # Both survive the history trimming in loop._window.
+    searches_since_score: int = 0
+    scored: dict = field(default_factory=dict)
 
     def sub_call(self, system: str, prompt: str) -> str:
         """A focused, tool-less LLM call. Usage rolls into the run total."""
@@ -49,7 +56,17 @@ class ToolContext:
 # 1. search_companies
 # --------------------------------------------------------------------------
 
+MAX_SEARCHES_PER_COMPANY = 3
+
+
 def search_companies(ctx: ToolContext, query: str, limit: int = 8) -> str:
+    if ctx.searches_since_score >= MAX_SEARCHES_PER_COMPANY:
+        return (
+            f"REFUSED: {ctx.searches_since_score} searches without scoring a company. "
+            "Pick one company from the results you already have, fetch its page, "
+            "extract signals and score it before searching again."
+        )
+    ctx.searches_since_score += 1
     try:
         from ddgs import DDGS
     except ImportError:  # older package name
@@ -127,6 +144,7 @@ def fetch_company_page(ctx: ToolContext, url: str) -> str:
 
     if len(text) > MAX_PAGE_CHARS:
         text = text[:MAX_PAGE_CHARS] + "\n\n[truncated]"
+    ctx.last_page = text
     return text or "(page had no readable text)"
 
 
@@ -151,9 +169,10 @@ general knowledge.
 }"""
 
 
-def extract_signals(ctx: ToolContext, company: str, page_text: str) -> str:
-    if not (page_text or "").strip():
-        return "ERROR: page_text was empty. Fetch a page first."
+def extract_signals(ctx: ToolContext, company: str, page_text: str = "") -> str:
+    page_text = page_text or ctx.last_page
+    if not page_text.strip():
+        return "ERROR: no page has been read yet. Call fetch_company_page first."
 
     raw = ctx.sub_call(
         _EXTRACT_SYSTEM,
@@ -182,7 +201,13 @@ def score_fit(ctx: ToolContext, company: str, signals: str) -> str:
         f"Ideal customer profile:\n{ctx.icp}\n\n"
         f"Company: {company}\nSignals:\n{signals}",
     )
-    return _first_json(raw) or raw
+    out = _first_json(raw) or raw
+    ctx.searches_since_score = 0
+    try:
+        ctx.scored[company] = int(json.loads(out).get("score"))
+    except (ValueError, TypeError, AttributeError):
+        ctx.scored[company] = None
+    return out
 
 
 # --------------------------------------------------------------------------
@@ -316,18 +341,13 @@ TOOL_SPECS = [
         "name": "extract_signals",
         "description": (
             "Pull structured facts (funding stage, team size, stack, hiring "
-            "signals, recent news) out of page text you already fetched."
+            "signals, recent news) out of the page you fetched last. Do not "
+            "paste the page text; the tool already has it."
         ),
         "parameters": {
             "type": "object",
-            "properties": {
-                "company": {"type": "string"},
-                "page_text": {
-                    "type": "string",
-                    "description": "Text returned by fetch_company_page.",
-                },
-            },
-            "required": ["company", "page_text"],
+            "properties": {"company": {"type": "string"}},
+            "required": ["company"],
         },
     },
     {

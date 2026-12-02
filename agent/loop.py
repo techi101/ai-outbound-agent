@@ -34,7 +34,7 @@ each candidate:
    Finish one company (score it, save or drop it) before searching again.
 2. fetch_company_page on the company's own site. The about or careers page
    usually carries more signal than the landing page.
-3. extract_signals on the text you fetched.
+3. extract_signals with the company name. It reads the page you just fetched.
 4. score_fit. If the score is below {min_score}, drop the company and move on.
    Do not draft for a company you would not contact.
 5. For companies that clear the bar, call save_prospect with the signals, the
@@ -109,7 +109,7 @@ def run(
             summary = (f"Stopped research at the {settings.research_seconds:.0f}-second "
                        f"budget with {ctx.saved} prospect(s) saved.")
             break
-        _window(messages, icp, ctx.saved)
+        _window(messages, icp, ctx.saved, ctx.scored)
         reply = llm.complete(system, messages, TOOL_SPECS)
         total = total + reply.usage
 
@@ -133,13 +133,16 @@ def run(
                 result, ok = f"ERROR: no such tool {call.name!r}", False
             else:
                 try:
-                    result, ok = handler(ctx, **call.arguments), True
+                    result = handler(ctx, **call.arguments)
+                    # Tools report failure in their text; count it as a failure.
+                    ok = not result.startswith(("ERROR", "REFUSED"))
                 except TypeError as exc:
                     result, ok = f"ERROR: bad arguments ({exc})", False
                 except Exception as exc:  # a tool failing must not kill the run
                     result, ok = f"ERROR: {exc.__class__.__name__}: {exc}", False
 
-            emit("tool", {"tool": call.name, "args": call.arguments, "ok": ok})
+            emit("tool", {"tool": call.name, "args": call.arguments, "ok": ok,
+                          "result": result[:300]})
             store.log_step(run_id, step, call.name, call.arguments, result, ok)
             messages.append(
                 {
@@ -234,15 +237,20 @@ def _assistant_turn(provider: str, reply) -> dict:
 KEEP_ROUNDS = 4
 
 
-def _window(messages: list[dict], icp: str, saved: int) -> None:
+def _window(messages: list[dict], icp: str, saved: int, scored: dict | None = None) -> None:
     starts = [i for i, m in enumerate(messages) if m["role"] == "assistant"]
     if len(starts) <= KEEP_ROUNDS:
         return
     del messages[1 : starts[-KEEP_ROUNDS]]
+    # Trimming drops the score results, so restate them or the model forgets
+    # it already scored a company and wanders off searching again.
+    done = ", ".join(
+        f"{c} ({s if s is not None else '?'})" for c, s in (scored or {}).items()
+    )
     messages[0]["content"] = (
         f"Ideal customer profile:\n{icp}\n\n(Earlier steps were trimmed to save "
-        f"tokens. Prospects saved so far: {saved}. Do not repeat companies you "
-        f"already scored.)"
+        f"tokens. Prospects saved so far: {saved}. Already scored, do not repeat: "
+        f"{done or 'none'}.)"
     )
 
 

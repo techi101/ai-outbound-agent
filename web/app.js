@@ -235,7 +235,7 @@
     go("#/2");
     const refresh = () => { if (state.runKey === id && route().step === 2) render(); else renderSidebar(route().idx !== null ? 4 : route().step); };
     const handle = (e) => {
-      if (e.type === "step") v.steps.push({ tool: e.tool, detail: e.detail, ok: e.ok });
+      if (e.type === "step") v.steps.push({ tool: e.tool, detail: e.detail, result: e.result, ok: e.ok });
       else if (e.type === "review") v.reviews.push(e);
       else if (e.type === "done") { Object.assign(v, e, { status: "done" }); delete v.type; }
       else if (e.type === "error") { v.status = "failed"; v.error = e.error; }
@@ -296,7 +296,7 @@
       const enter = isRecorded() && state.replay.timer && i === shown - 1 ? " enter" : "";
       return `<li class="tl-item${enter}"><span class="tl-icon ${cls}">${icon(t.icon)}</span>
         <div class="tl-main"><div class="tl-title"><span class="tl-num">${i + 1}</span>${esc(t.label)}</div>
-        <div class="tl-detail" title="${esc(s.detail)}">${esc(s.detail)}</div></div>${tag}</li>`;
+        <div class="tl-detail" title="${esc(s.detail)}">${esc(s.detail)}</div>${s.result ? `<div class="tl-detail">${esc(s.result)}</div>` : ""}</div>${tag}</li>`;
     }).join("");
     const waiting = running ? `<li class="tl-wait"><span class="spinner"></span> ${data.reviews && data.reviews.length ? "Critic is reviewing drafts..." : "Thinking about the next step..."}</li>` : "";
     const empty = !steps.length && !running ? `<li class="tl-wait">No tool calls were recorded.</li>` : "";
@@ -330,6 +330,7 @@
         ${d.iterations ? `<div class="stat"><dt>Agent iterations</dt><dd>${d.iterations}</dd></div>` : ""}
         <div class="stat"><dt>Prospects saved</dt><dd>${d.prospects.length} <small>of ${d.target} wanted, fit score ${d.min_score}+</small></dd></div>
         ${skipped ? `<div class="stat"><dt>Checked and dropped</dt><dd>${skipped}</dd></div>` : ""}
+        ${d.stop_reason ? `<div class="stat"><dt>Why it stopped</dt><dd><small>${esc(d.stop_reason)}</small></dd></div>` : ""}
       </dl></div></section>`;
   }
 
