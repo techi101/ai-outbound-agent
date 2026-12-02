@@ -52,10 +52,9 @@ def _step_result(tool: str, ok: bool, result: str) -> str:
     if not ok:
         return result[:160]
     if tool == "score_fit":
-        try:
-            return f"Score {int(json.loads(result)['score'])}/100"
-        except (ValueError, KeyError, TypeError):
-            return ""
+        # The result arrives clipped, so read the number, not the whole JSON.
+        m = re.search(r'"score"\s*:\s*(\d+)', result)
+        return f"Score {m.group(1)}/100" if m else ""
     return ""
 
 

@@ -45,6 +45,7 @@ class ToolContext:
     searches_since_score: int = 0
     # Set once signals are pulled for a company, cleared when it is scored.
     awaiting_score: str = ""
+    min_score: int = 0  # set by the loop; score_fit says save or drop
     scored: dict = field(default_factory=dict)
 
     def sub_call(self, system: str, prompt: str) -> str:
@@ -221,6 +222,12 @@ def score_fit(ctx: ToolContext, company: str, signals: str) -> str:
         ctx.scored[company] = int(json.loads(out).get("score"))
     except (ValueError, TypeError, AttributeError):
         ctx.scored[company] = None
+    score = ctx.scored[company]
+    if score is not None and score >= ctx.min_score:
+        out += (f"\n\nNEXT: {score} clears the bar of {ctx.min_score}. Call "
+                f"save_prospect for {company} now with these signals and score.")
+    elif score is not None:
+        out += f"\n\nNEXT: {score} is below {ctx.min_score}. Drop {company} and move on."
     return out
 
 

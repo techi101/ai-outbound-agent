@@ -86,7 +86,8 @@ def run(
     run_id = f"run_{int(time.time())}_{uuid.uuid4().hex[:6]}"
 
     store.start_run(run_id, icp, settings.provider, settings.model)
-    ctx = ToolContext(llm=llm, store=store, icp=icp, run_id=run_id)
+    ctx = ToolContext(llm=llm, store=store, icp=icp, run_id=run_id,
+                      min_score=settings.min_fit_score)
 
     def emit(kind: str, payload):
         if on_event:
