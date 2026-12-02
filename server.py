@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import queue
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -33,6 +34,8 @@ WEB = ROOT / "web"
 EXAMPLE = ROOT / "examples" / "run-2026-09-02.json"
 PROVIDERS = {"groq": "Groq", "gemini": "Gemini", "claude": "Claude"}
 DEFAULT_MODELS = {**MODELS, "gemini": "gemini-flash-latest"}
+# Research stops here so drafting and review finish inside Vercel's 300 s limit.
+RESEARCH_SECONDS = 170
 
 app = FastAPI(title="AI Outbound Agent", docs_url=None, redoc_url=None)
 
@@ -131,7 +134,8 @@ def start_run(body: RunRequest) -> StreamingResponse:
                 icp,
                 load_settings(provider=body.provider, model=model, api_key=key,
                               db_path=str(Path(folder.name) / "prospects.db"),
-                              max_prospects=body.target, min_fit_score=body.min_score),
+                              max_prospects=body.target, min_fit_score=body.min_score,
+                              research_seconds=RESEARCH_SECONDS),
                 on_event=on_event,
             )
             events.put({
@@ -145,7 +149,8 @@ def start_run(body: RunRequest) -> StreamingResponse:
             })
         except Exception as exc:  # report, never crash the server
             # SDK errors can echo request details. Never return the key.
-            events.put({"type": "error", "error": str(exc).replace(key, "[redacted]")[:800]})
+            message = re.sub(r"org_[A-Za-z0-9]+", "org_[redacted]", str(exc).replace(key, "[redacted]"))
+            events.put({"type": "error", "error": message[:800]})
         finally:
             try:
                 folder.cleanup()

@@ -16,6 +16,9 @@ RATES: dict[str, tuple[float, float]] = {
     "claude-sonnet-5": (2.00, 10.00),
     "claude-haiku-4-5": (1.00, 5.00),
     # Groq (list price; the free tier bills nothing)
+    "openai/gpt-oss-120b": (0.33, 0.71),  # Groq models page, 2 Dec 2026
+    "openai/gpt-oss-20b": (0.17, 0.36),
+    # Now enterprise-only on Groq; kept so the recorded 2 Sep run still prices.
     "llama-3.3-70b-versatile": (0.59, 0.79),
     "llama-3.1-8b-instant": (0.05, 0.08),
     # Google (list price; AI Studio free tier bills nothing)

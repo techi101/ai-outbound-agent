@@ -29,8 +29,9 @@ and you return researched, scored prospects with outreach drafts.
 Work company by company rather than doing one stage for everybody at once. For
 each candidate:
 
-1. search_companies to find candidates. Search more than once, from different
-   angles, before settling.
+1. search_companies to find candidates. Two or three searches from different
+   angles is enough; then pick the most promising company and research it.
+   Finish one company (score it, save or drop it) before searching again.
 2. fetch_company_page on the company's own site. The about or careers page
    usually carries more signal than the landing page.
 3. extract_signals on the text you fetched.
@@ -100,8 +101,15 @@ def run(
     step = 0
     summary = ""
 
+    started = time.monotonic()
     for iteration in range(1, settings.max_iterations + 1):
         step = iteration
+        if (settings.research_seconds is not None
+                and time.monotonic() - started > settings.research_seconds):
+            summary = (f"Stopped research at the {settings.research_seconds:.0f}-second "
+                       f"budget with {ctx.saved} prospect(s) saved.")
+            break
+        _window(messages, icp, ctx.saved)
         reply = llm.complete(system, messages, TOOL_SPECS)
         total = total + reply.usage
 
@@ -111,6 +119,10 @@ def run(
         if not reply.wants_tools:
             summary = reply.text
             break
+
+        # Older rounds are re-sent on every call, so shrink them first. The full
+        # text is already in the store; the model only needs the gist.
+        _compact(messages)
 
         # Record the assistant turn in whatever shape the provider needs back.
         messages.append(_assistant_turn(settings.provider, reply))
@@ -196,14 +208,83 @@ def _assistant_turn(provider: str, reply) -> dict:
     if provider == "claude":
         return {"role": "assistant", "content": "", "blocks": reply.raw.content}
     if provider == "groq":
-        return {
-            "role": "assistant",
-            "content": reply.text,
-            "openai_message": reply.raw.choices[0].message,
-        }
+        msg = reply.raw.choices[0].message
+        # A plain dict, not the SDK object, so _compact can shorten the arguments.
+        out = {"role": "assistant", "content": msg.content or ""}
+        if msg.tool_calls:
+            out["tool_calls"] = [
+                {
+                    "id": tc.id,
+                    "type": "function",
+                    "function": {
+                        "name": tc.function.name,
+                        "arguments": tc.function.arguments,
+                    },
+                }
+                for tc in msg.tool_calls
+            ]
+        return {"role": "assistant", "content": reply.text, "openai_message": out}
     if provider == "gemini":
         return {"role": "assistant", "content": reply.text, "gemini_parts": reply.raw}
     return {"role": "assistant", "content": reply.text}
+
+
+# Only the latest rounds are re-sent in full; older ones are dropped whole so
+# every tool call keeps its matching result.
+KEEP_ROUNDS = 4
+
+
+def _window(messages: list[dict], icp: str, saved: int) -> None:
+    starts = [i for i, m in enumerate(messages) if m["role"] == "assistant"]
+    if len(starts) <= KEEP_ROUNDS:
+        return
+    del messages[1 : starts[-KEEP_ROUNDS]]
+    messages[0]["content"] = (
+        f"Ideal customer profile:\n{icp}\n\n(Earlier steps were trimmed to save "
+        f"tokens. Prospects saved so far: {saved}. Do not repeat companies you "
+        f"already scored.)"
+    )
+
+
+# Free tiers cap tokens per request (Groq: 8,000 a minute), and every earlier
+# tool result is re-sent each turn. Past rounds are cut to this many characters.
+COMPACT_CHARS = 600
+
+
+def _clip(text: str) -> str:
+    if len(text) <= COMPACT_CHARS:
+        return text
+    return text[:COMPACT_CHARS] + f" [...{len(text) - COMPACT_CHARS} chars trimmed]"
+
+
+def _compact(messages: list[dict]) -> None:
+    """Shorten tool results and long tool arguments from earlier rounds.
+
+    Called before a new round is appended, so everything already in the list
+    is history. Claude and Gemini turns keep their SDK objects untouched.
+    """
+    for m in messages:
+        if m["role"] == "tool" and isinstance(m.get("content"), str):
+            m["content"] = _clip(m["content"])
+        msg = m.get("openai_message")
+        if isinstance(msg, dict):
+            for tc in msg.get("tool_calls", []):
+                tc["function"]["arguments"] = _clip_args(tc["function"]["arguments"])
+
+
+def _clip_args(raw: str) -> str:
+    """Keep arguments valid JSON so the provider still accepts the history."""
+    if len(raw) <= COMPACT_CHARS:
+        return raw
+    try:
+        args = json.loads(raw)
+    except ValueError:
+        return raw
+    if not isinstance(args, dict):
+        return raw
+    return json.dumps(
+        {k: _clip(v) if isinstance(v, str) else v for k, v in args.items()}
+    )
 
 
 def _update_draft(store: Store, run_id: str, company: str, draft: dict) -> None:

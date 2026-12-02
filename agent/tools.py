@@ -25,7 +25,7 @@ from .store import Store
 
 USER_AGENT = "ai-outbound-agent/0.1 (+https://github.com/techi101/ai-outbound-agent)"
 FETCH_TIMEOUT = 12
-MAX_PAGE_CHARS = 12000
+MAX_PAGE_CHARS = 6000  # about/careers pages fit; more costs tokens every turn
 
 
 @dataclass

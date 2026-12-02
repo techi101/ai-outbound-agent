@@ -17,7 +17,7 @@ load_dotenv()
 # Model per provider. Change these in one place.
 MODELS = {
     "claude": "claude-opus-5",
-    "groq": "llama-3.3-70b-versatile",
+    "groq": "openai/gpt-oss-120b",
     "gemini": "gemini-3.5-flash",
 }
 
@@ -25,7 +25,7 @@ MODELS = {
 # returning 503 should cost seconds, not stall a run.
 FALLBACKS = {
     "claude": ["claude-sonnet-5", "claude-haiku-4-5"],
-    "groq": ["llama-3.1-8b-instant"],
+    "groq": ["openai/gpt-oss-20b"],
     "gemini": ["gemini-3.7-flash", "gemini-3.6-flash", "gemini-flash-latest"],
 }
 
@@ -48,6 +48,9 @@ class Settings:
     max_prospects: int = 10
     min_fit_score: int = 60
     db_path: str = "prospects.db"
+    # Seconds of research before the agent stops searching and drafts what it
+    # has. None means no limit; the hosted app sets one under Vercel's 300 s cap.
+    research_seconds: float | None = None
     api_key: str | None = field(default=None, repr=False, compare=False)
 
 
