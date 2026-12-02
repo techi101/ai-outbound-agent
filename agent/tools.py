@@ -43,6 +43,8 @@ class ToolContext:
     # Searches since the last company was scored, and every score so far.
     # Both survive the history trimming in loop._window.
     searches_since_score: int = 0
+    # Set once signals are pulled for a company, cleared when it is scored.
+    awaiting_score: str = ""
     scored: dict = field(default_factory=dict)
 
     def sub_call(self, system: str, prompt: str) -> str:
@@ -60,13 +62,19 @@ MAX_SEARCHES_PER_COMPANY = 3
 
 
 def search_companies(ctx: ToolContext, query: str, limit: int = 8) -> str:
+    if ctx.awaiting_score:
+        return (
+            f"REFUSED: you pulled signals for {ctx.awaiting_score} but have not "
+            f"scored it. Call score_fit for {ctx.awaiting_score} now."
+        )
     if ctx.searches_since_score >= MAX_SEARCHES_PER_COMPANY:
         return (
             f"REFUSED: {ctx.searches_since_score} searches without scoring a company. "
-            "Pick one company from the results you already have, fetch its page, "
-            "extract signals and score it before searching again."
+            "Pick one company from the results you already have, or one you know, "
+            "and call fetch_company_page on its own site (for example "
+            "https://<company-domain>/about). Searching opens up again after "
+            "you fetch or score."
         )
-    ctx.searches_since_score += 1
     try:
         from ddgs import DDGS
     except ImportError:  # older package name
@@ -87,6 +95,8 @@ def search_companies(ctx: ToolContext, query: str, limit: int = 8) -> str:
 
     if not hits:
         return "No results. Try a broader query."
+    # Only searches that returned something count toward the cap.
+    ctx.searches_since_score += 1
 
     lines = []
     for h in hits:
@@ -117,6 +127,8 @@ def fetch_company_page(ctx: ToolContext, url: str) -> str:
     if not url.startswith(("http://", "https://")):
         url = "https://" + url
 
+    # Trying a page is progress, even if it fails, so searching reopens.
+    ctx.searches_since_score = 0
     host = urlparse(url).netloc.lower()
     if "linkedin.com" in host:
         return (
@@ -178,6 +190,7 @@ def extract_signals(ctx: ToolContext, company: str, page_text: str = "") -> str:
         _EXTRACT_SYSTEM,
         f"Company: {company}\n\nPage text:\n{page_text[:MAX_PAGE_CHARS]}",
     )
+    ctx.awaiting_score = company
     return _first_json(raw) or raw
 
 
@@ -203,6 +216,7 @@ def score_fit(ctx: ToolContext, company: str, signals: str) -> str:
     )
     out = _first_json(raw) or raw
     ctx.searches_since_score = 0
+    ctx.awaiting_score = ""
     try:
         ctx.scored[company] = int(json.loads(out).get("score"))
     except (ValueError, TypeError, AttributeError):
